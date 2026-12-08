@@ -1,0 +1,5 @@
+idle     bytes=208 pkts=6 type02 counters=['00000000', '00000000', '00000000']
+dtr      bytes=180 pkts=6 type02 counters=['00000000', '00000000', '00000000']
+rts      bytes=180 pkts=6 type02 counters=['00000000', '00000000', '00000000']
+both     bytes=180 pkts=6 type02 counters=['00000000', '00000000', '00000000']
+release  bytes=180 pkts=6 type02 counters=['00000000', '00000000', '00000000']

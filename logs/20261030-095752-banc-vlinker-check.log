@@ -1,0 +1,10 @@
+TX ATZ
+RX ATZ   ELM327 v2.3  >
+TX ATE0
+RX ATE0 OK  >
+TX ATI
+RX ELM327 v2.3  >
+TX ATRV
+RX --.-V  >
+TX AT@1
+RX OBDII to RS232 Interpreter  >

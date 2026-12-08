@@ -1,0 +1,16 @@
+boot=dtr=1 reset=rts=1 115200: noise=00 ack= id=
+boot=dtr=1 reset=rts=1 57600: noise=8787840900ff ack=00 id=
+boot=dtr=1 reset=rts=0 115200: noise=00 ack= id=
+boot=dtr=1 reset=rts=0 57600: noise=0001948700ff ack=87 id=
+boot=dtr=0 reset=rts=1 115200: noise=00 ack= id=
+boot=dtr=0 reset=rts=1 57600: noise=87010184d4 ack=00 id=
+boot=dtr=0 reset=rts=0 115200: noise=00 ack= id=
+boot=dtr=0 reset=rts=0 57600: noise=8787000180d4 ack=00 id=
+boot=rts=1 reset=dtr=1 115200: noise=00 ack= id=
+boot=rts=1 reset=dtr=1 57600: noise=8787040100d4 ack=87 id=
+boot=rts=1 reset=dtr=0 115200: noise=21 ack= id=
+boot=rts=1 reset=dtr=0 57600: noise=8787040100ff ack=07 id=
+boot=rts=0 reset=dtr=1 115200: noise=00 ack= id=
+boot=rts=0 reset=dtr=1 57600: noise=800884864484fc ack=87 id=
+boot=rts=0 reset=dtr=0 115200: noise=00 ack= id=
+boot=rts=0 reset=dtr=0 57600: noise=87870100d4 ack=87 id=
