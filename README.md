@@ -1,15 +1,84 @@
-# Adaptateur USB-CAN ManoMano (CH340 + STM32F103)
+# ZM.ELEC USB-CAN-V6.0 (CH340N + STM32F103) adapter notes and SocketCAN bridge
 
-![Carte ouverte : CH340N (U4), STM32F103C6T6A (U2), SIT1050 (U1), header P1](docs/photos/carte-ouverte-20261030.jpg)
+Reverse-engineering notes, a protocol description and a SocketCAN bridge for a cheap USB-CAN adapter sold on ManoMano as a "CANable". It is not a CANable: it is a ZM.ELEC (志明电子) board with a proprietary serial protocol.
 
-Sorti de `CLAUDE.md` le 2026-12-08, texte inchangé (chemins mis à jour).
+![Opened board: U4 CH340N, U2 STM32F103C6T6A, U1 SIT1050, unpopulated 4-hole header P1](docs/photos/carte-ouverte-20261030.jpg)
 
-## Adaptateur USB-CAN ManoMano (CH340 + STM32F103, 2026-10-29/30)
+Back of the board (silkscreen `USB-CAN-V6.0`, `ZM.ELEC`): [docs/photos/carte-dos-20261103.jpg](docs/photos/carte-dos-20261103.jpg).
 
-Notes complètes, achat et réclamation : `docs/notes-2026-10.md`. **2026-11-03 : protocole trouvé (doc fabricant V4.0), émission validée en boucle interne : `docs/usbcan-zm-v4.md`** (hôte → adaptateur en `55 AA`, registres bxCAN bruts ; pas encore testée sur un vrai bus). Passerelle SocketCAN `canm/usbcan_bridge.py` (vcan `usbcan0`, liste blanche `--allow-tx`, silencieux par défaut), tests `tests/test_usbcan_bridge.py`. Les puces ci-dessous datent d'avant.
+## Not a CANable
 
-- 2026-10-29 : format adaptateur en partie décodé (`logs/20261029-170132-usbcan-raw-460800.bin`) : `AA 55` + type + … + `88`. Type 03 = trame CAN, ID 11 bits façon SJA1000 = (o1<<3)|(o2>>5), DLC à l'octet 8, 8 octets de données ensuite. Type 01 contient `07 A1 20` = 500000 (débit configuré de l'adaptateur). Type 02 = compteur. Vu en 20 s (~2 Hz chacun, données constantes) : 601…60E `FF FF FF FF 01 0A 00 F1`, 681 `FF FF FF FF 01 0A 0A F0`. Capture faite sur OBD 12/13 (confirmé par l'utilisateur) => CAN multimédia à 500k (trames valides reçues avec l'adaptateur réglé à 500k).
-- Adaptateur : fiche ManoMano « SHTE » ST0422[CJ]-21444 (EAN 4680165063605), ADM3053 isolé, cavalier RES = 120 Ω (à retirer sur la voiture), se dit « basé sur un projet open source » et apparaissant comme périphérique CAN (= type CANable/candleLight). Mais le boîtier réel s'énumère en CH340 1a86:7523 avec un protocole binaire à 460800 : fiche générique ou autre firmware, à vérifier sur photo des puces.
-- 2026-10-29 recherche GitHub/web (rate-limit gh atteint en cours) : aucun projet pour ce format 30 octets `AA 55 … 88` à 460800. kobolt/alexmohr usb-can = protocole Seeed (2 Mbaud), pas le nôtre. Checksum : somme des octets 0..27 & 0xFF juste sur 325/665 paquets, écart de 1 ou 2 sur les autres, règle exacte inconnue. Émission impossible sans doc ; options : vLinker + câble 13->6 / 12->14 (`AT SP 6`, 500k), Pi CarPiHat, ou rétro-ingénierie sur banc (adaptateur <-> vLinker, 120 Ω).
-- 2026-10-30 banc (vLinker FS sur USB seul, `ATRV` = `--.-V` mais il émet ; Duponts 6/14/4 vers l'adaptateur, pas de terminaison ; Rigol LAN, sondes en x10 => `:CHAN:PROB 10`, helper `bench/rigol.py` devenu `../rigol`) : repos H/L 2.45 V, trame vLinker vue au scope (bit 2 µs = 500k). L'adaptateur reçoit et acquitte les trames du vLinker (pas en écoute seule). RX type 03 vérifié : ID 123/7FF justes, octets de données STOCKÉS À L'ENVERS (`11..88` -> `88..11`), donc la capture voiture 601 = `F1 00 0A 01 FF FF FF FF`. b10 = 08 même pour 1 octet envoyé (non expliqué). Checksum = sum(b0..b27)&0xFF exact à faible débit ; écarts sur la capture voiture = compteur b19..b22 lu deux fois (hypothèse codex). TX : paquet miroir type 03 (deux ordres d'octets) et balayage b2 00-FF avec ce corps => rien sur le bus (Rigol, déclenchement front montant CAN H) ni changement du statut type 01. Logs `logs/20261030-*-banc-*`.
-- 2026-10-30 adaptateur ouvert (photo `docs/photos/carte-ouverte-20261030.jpg`) : CH340N (U4) + STM32F103C6T6A (U2, LQFP48) + quartz + SIT1050 (U1, transceiver CAN NON isolé, pas l'ADM3053 de la fiche) ; LEDs RX/RUN/TX ; bornier H/GND/L ; header 4 trous P1 non peuplé (SWD probable, à vérifier). Pas de cavalier de terminaison visible. Pistes TX : dump du firmware par SWD (si pas de protection lecture) pour lire le format, ou reflasher un firmware ouvert (slcan sur UART).
+The listing claimed a CANable-type adapter, an isolated ADM3053 transceiver, a `RES` 120 ohm termination jumper, an open source project base and a native CAN device on the host. What the board actually is:
+
+- U4 CH340N USB-serial bridge, enumerates as USB `1a86:7523` (`/dev/ttyUSB*`). No `gs_usb`, no `can0`.
+- U2 STM32F103C6T6A (LQFP48), U1 SIT1050 CAN transceiver, not isolated: the CAN ground is the PC ground.
+- No termination jumper. P1 is an unpopulated 4-hole header, probably SWD (not verified).
+- No documentation or software in the box. The vendor protocol is proprietary and undocumented publicly.
+- candleLight/gs_usb firmware is not an option: it needs the STM32's native USB, and here USB goes through the CH340.
+
+## Protocol summary
+
+Full description, with the evidence: [docs/usbcan-zm-v4.md](docs/usbcan-zm-v4.md). The documentation that matches this firmware is the vendor's "USB-CAN 转换器通信协议 V4.0 2019.10.29". The V6 documents in `docs/vendor/zm-protocole-v6/` do not match: no response was obtained to V6 frames.
+
+- Serial 460800 8N1, fixed 30-byte frames, unused bytes 0.
+- Host to adapter: `55 AA <fn> ...`. Adapter to host: `AA 55 <type> ...`.
+- Checksum: byte 28 = `sum(b0..b27) & 0xFF` (header included), byte 29 = `88`.
+- Host commands: `01` settings (mode normal / loopback / silent / loopback + silent, bit timing, auto-retransmission), `02` filter, `03` transmit. `04` (software reset) and `05` (counter reset) are cited by the doc, format not seen.
+- Bit rate = 36 MHz / ((BRP+1)(tBS1+tBS2+3)). 500 kbit/s = tBS1 13, tBS2 2, BRP 3.
+- `03` transmit and receive use raw STM32 bxCAN registers (TIR/TDTR/TDHR/TDLR, big endian). Data bytes are therefore stored reversed on the wire (`11 22 ... 88` is sent and received as `88 77 ... 11`). Bytes beyond the DLC in a received frame are leftovers from the mailbox: keep only the first DLC bytes.
+- Adapter to host: `01` status (~2 Hz, bit rate and mode), `02` counter (~2 Hz), `03` received frame.
+- Two commands sent back to back lose about 1 frame in 3; a 2 ms gap between serial commands is required (100/100 frames on the bench with it). Ceiling about 500 frames/s on transmit.
+
+Status:
+
+- Reception was verified on a vehicle bus (500 kbit/s, 2026-10-29 capture in `logs/`). In normal mode the adapter ACKs bus frames, so it is not listen-only.
+- Transmission was verified in internal loopback only (standard and extended IDs, RTR, DLC 0..8), with no frames on a real bus. A real-bus transmit test (ELM327 adapter as reference, scope as judge) is still pending in the notes.
+- 2026-12-07: used in a car through `usbcan_bridge.py` in silent mode (receive only, no ACK) on a 250 kbit/s body CAN; frames received at 250k, nothing at 125k, 500k or 1M. Those captures belong to another project and are not in this repository.
+- Bit rates other than 500 kbit/s are computed from the formula, not checked on hardware.
+
+## Usage
+
+Requires `pyserial`.
+
+`usbcan_bridge.py` bridges the adapter to a SocketCAN (`vcan`) interface:
+
+```
+sudo modprobe vcan
+sudo ip link add dev usbcan0 type vcan
+sudo ip link set up usbcan0
+python usbcan_bridge.py --iface usbcan0                          # listen only: silent mode, no TX, no ACK
+python usbcan_bridge.py --iface usbcan0 --allow-tx 601,7E0       # normal mode, transmits only these IDs
+python usbcan_bridge.py --iface usbcan0 --loopback --allow-tx 123  # bench: loopback + silent, nothing reaches the bus
+```
+
+- Options: `--serial` (default `/dev/ttyUSB0`), `--iface` (default `usbcan0`, must already exist), `--bitrate` (500000 default; 1000000, 500000, 250000, 125000), `--allow-tx`, `--loopback`.
+- `--allow-tx` is a comma-separated list of hex IDs, `cansend` style (8 digits = extended). Frames written to the interface by other programs go to the bus only if their ID is listed; otherwise `tx refused` is printed on stderr. An empty list means silent mode: the adapter does not even ACK.
+- On exit (Ctrl-C, SIGTERM) the adapter is put back in silent mode.
+
+`usbcan_raw.py --file <capture.bin>` summarises a raw capture of the adapter's serial stream (per-ID counts, most frequent payloads, checksum mismatches).
+
+## Tests
+
+```
+python -m pytest
+```
+
+`pytest.ini` points at `tests/` and adds the repo root to the path. The bridge tests use real frames captured on the bench.
+
+## Layout
+
+- `usbcan_bridge.py`, `usbcan_raw.py`: the tools above.
+- `tests/`: pytest suite.
+- `bench/`: loopback test scripts (`usbcan_v4_loopback.py`, `usbcan_v4_loopback_variants.py`).
+- `docs/`: protocol, notes, photos.
+  - `docs/usbcan-zm-v4.md`: protocol description (English).
+  - `docs/photos/`: board photos.
+  - `docs/vendor/`: manufacturer documents photographed from the vendor's file share (firmware upgrade notice, V6 protocol pages 1 to 7).
+  - `docs/analysis/`: analysis script and write-up of the first car capture.
+- `logs/`: raw captures and bench logs.
+
+## Lab notes (French)
+
+- [docs/notes-2026-10.md](docs/notes-2026-10.md): purchase, teardown, reverse-engineering history, vendor search.
+- [docs/banc-usbcan.md](docs/banc-usbcan.md): bench setup used to look for the transmit format.
+- [docs/analysis/ANALYSIS.md](docs/analysis/ANALYSIS.md): checksum and field analysis of the car capture.
