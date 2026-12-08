@@ -33,7 +33,7 @@ Status:
 
 - Reception was verified on a vehicle bus (500 kbit/s, 2026-10-29 capture in `logs/`). In normal mode the adapter ACKs bus frames, so it is not listen-only.
 - Transmission was verified in internal loopback only (standard and extended IDs, RTR, DLC 0..8), with no frames on a real bus. A real-bus transmit test (ELM327 adapter as reference, scope as judge) is still pending in the notes.
-- 2026-12-07: used in a car through `usbcan_bridge.py` in silent mode (receive only, no ACK) on a 250 kbit/s body CAN; frames received at 250k, nothing at 125k, 500k or 1M. Those captures belong to another project and are not in this repository.
+- 2026-12-07: used in a car through `usbcan_bridge.py` in silent mode (receive only, no ACK) on a 250 kbit/s vehicle CAN (probably the body bus); frames received at 250k, nothing at 125k, 500k or 1M. Those captures belong to another project and are not in this repository.
 - Bit rates other than 500 kbit/s are computed from the formula, not checked on hardware.
 
 ## Usage
